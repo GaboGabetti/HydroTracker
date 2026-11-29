@@ -1,5 +1,502 @@
-<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b1422"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="manifest-v2.webmanifest"><link rel="apple-touch-icon" sizes="192x192" href="icon-v2-192.png"><title>HydroTracker</title><style>
-:root{color-scheme:dark;--bg:#0b1422;--card:#132438;--blue:#38bdf8;--muted:#9fb3ca}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f2f7ff;font:16px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}main{max-width:560px;margin:auto;padding:max(24px,env(safe-area-inset-top)) 18px max(30px,env(safe-area-inset-bottom))}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:25px;letter-spacing:-.7px;margin:0}h2{font-size:17px;margin:0 0 12px}p{margin:8px 0}.muted,small{color:var(--muted)}.card{background:var(--card);border:1px solid #213650;border-radius:22px;padding:18px;margin:15px 0}.ring{width:224px;height:224px;margin:18px auto;display:grid;place-items:center;border-radius:50%;background:conic-gradient(var(--blue) var(--p,0%),#23384e 0);position:relative}.ring:before{content:'';position:absolute;inset:13px;background:var(--card);border-radius:50%}.ring div{position:relative;text-align:center}.amount{font-size:42px;font-weight:800;letter-spacing:-2px}.percent{color:var(--blue);font-weight:700;margin-top:7px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}button,input{font:inherit;border-radius:13px;min-height:46px}button{border:0;background:#1c3b54;color:#d8f5ff;font-weight:700;padding:11px;cursor:pointer;touch-action:manipulation}button:active{opacity:.7}button.primary{background:#38bdf8;color:#092035}button.secondary{background:transparent;border:1px solid #334b63;color:#b4c9df}button.danger{color:#f9acac;background:#482c3b}input{width:100%;min-width:0;background:#0b1929;color:#fff;border:1px solid #3b536d;padding:10px}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}.wide{width:100%;margin-top:9px}.bars{display:flex;gap:8px;height:125px;align-items:stretch}.barcol{display:flex;flex:1;min-width:0;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px;font-size:10px;color:var(--muted)}.bar{background:#2b6588;border-radius:5px 5px 2px 2px;width:72%;min-height:2px}.bar.today{background:var(--blue)}.entry{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #263a50}.entry:last-child{border:0}.entry button{min-height:34px;padding:5px 10px;flex:none}details summary{font-weight:700;cursor:pointer}label{display:block;color:var(--muted);margin:14px 0 6px}#notice{min-height:20px;font-size:13px;color:#7dd3fc;text-align:center}footer{font-size:12px;color:var(--muted);line-height:1.5}button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-</style></head><body><main><header><h1>💧 HydroTracker</h1><button class="secondary" id="settingsBtn" aria-label="Ustawienia">⚙</button></header><p class="muted" id="date"></p><section class="card"><div class="ring" id="ring" role="img" aria-label="Postęp dzienny"><div><div class="amount" id="amount">0,00 L</div><small id="goalText"></small><div class="percent" id="percent"></div></div></div><div class="grid"><button data-add="250">+250 ml</button><button data-add="500">+500 ml</button><button data-add="750">+750 ml</button></div><form class="row" id="custom" style="margin-top:10px"><input id="ml" type="number" inputmode="numeric" min="1" max="5000" step="1" placeholder="Ilość (ml)" aria-label="Własna ilość w ml" required><button class="primary">Dodaj</button></form><button class="secondary wide" id="undo">Cofnij ostatni wpis</button><p id="notice" role="status"></p></section><section class="card"><h2>Ostatnie 7 dni</h2><div class="bars" id="bars"></div><p class="muted" id="average"></p></section><section class="card"><h2>Dzisiejsze wpisy</h2><div id="entries"></div></section><section class="card"><details id="history"><summary>Historia dzienna</summary><div id="days"></div></details></section><section class="card" id="settings"><details id="settingsDetails"><summary>Ustawienia i kopie danych</summary><form id="goalForm"><label for="goal">Punkt odniesienia (ml / dzień)</label><div class="row"><input id="goal" type="number" inputmode="numeric" min="250" max="10000" step="1" required><button>Zapisz</button></div></form><button id="csv" class="secondary wide">Eksport CSV</button><button id="backup" class="secondary wide">Pobierz kopię JSON</button><label for="import">Przywróć kopię JSON (zastępuje dane)</label><input id="import" type="file" accept=".json,application/json"></details></section><footer>Cel jest wyłącznie punktem odniesienia, nie zaleceniem medycznym. Nie pij na siłę. Dane pozostają w pamięci tej aplikacji; mogą zniknąć po jej usunięciu lub wyczyszczeniu pamięci. Regularnie eksportuj kopię.</footer></main><script>
-'use strict';const $=id=>document.getElementById(id),key='hydrotracker.v1';let state={goal:5000,entries:[]},storageOK=true;try{const raw=localStorage.getItem(key);if(raw)state=JSON.parse(raw)}catch{storageOK=false}const day=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,today=()=>day(new Date()),fmt=n=>(n/1000).toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2})+' L',total=d=>state.entries.filter(e=>e.day===d).reduce((s,e)=>s+e.ml,0);let msg='';function persist(){try{localStorage.setItem(key,JSON.stringify(state));storageOK=true}catch{storageOK=false}render()}function node(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n}function render(){const t=today(),v=total(t),p=Math.round(v/state.goal*100);$('date').textContent=new Date().toLocaleDateString('pl-PL',{weekday:'long',day:'numeric',month:'long',year:'numeric'});$('amount').textContent=fmt(v);$('goalText').textContent='punkt odniesienia: '+fmt(state.goal);$('percent').textContent=p+'%';$('ring').style.setProperty('--p',Math.min(100,p)+'%');$('ring').setAttribute('aria-label',p+' procent punktu odniesienia');$('notice').textContent=storageOK?msg:'Uwaga: zapis lokalny niedostępny. Pobierz kopię danych.';if(document.activeElement!==$('goal'))$('goal').value=state.goal;const dates=Array.from({length:7},(_,i)=>{let d=new Date();d.setDate(d.getDate()-6+i);return d}),vals=dates.map(d=>total(day(d))),max=Math.max(state.goal,...vals);$('bars').replaceChildren();dates.forEach((d,i)=>{let col=node('div',undefined,'barcol'),b=node('div',undefined,'bar'+(i===6?' today':''));b.style.height=Math.max(2,vals[i]/max*85)+'px';col.append(node('span',(vals[i]/1000).toLocaleString('pl-PL',{maximumFractionDigits:2})),b,node('span',d.toLocaleDateString('pl-PL',{weekday:'short'})));$('bars').append(col)});$('average').textContent='Średnia z 7 dni: '+fmt(vals.reduce((a,b)=>a+b,0)/7);$('entries').replaceChildren();const es=state.entries.filter(e=>e.day===t).slice().reverse();if(!es.length)$('entries').append(node('p','Brak wpisów na dziś.','muted'));es.forEach(e=>{let r=node('div',undefined,'entry'),b=node('button','Usuń','danger');b.onclick=()=>{state.entries=state.entries.filter(x=>x.id!==e.id);msg='Usunięto wpis';persist()};r.append(node('span',new Date(e.time).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'})+' · '+e.ml+' ml'),b);$('entries').append(r)});$('undo').disabled=!es.length;$('days').replaceChildren();[...new Set(state.entries.map(e=>e.day))].sort().reverse().forEach(d=>{let r=node('div',undefined,'entry');r.append(node('span',d),node('strong',fmt(total(d))));$('days').append(r)})}function add(n){if(!Number.isInteger(n)||n<1||n>5000)return;let d=new Date();state.entries.push({id:crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random(),day:day(d),time:d.toISOString(),ml:n});msg='Zapisano '+n+' ml';persist()}document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>add(Number(b.dataset.add)));$('custom').onsubmit=e=>{e.preventDefault();add(Number($('ml').value));$('ml').value=''};$('undo').onclick=()=>{let i=state.entries.findLastIndex(e=>e.day===today());if(i>=0){state.entries.splice(i,1);msg='Cofnięto wpis';persist()}};$('settingsBtn').onclick=()=>{$('settingsDetails').open=true;$('settings').scrollIntoView({behavior:'smooth'})};$('goalForm').onsubmit=e=>{e.preventDefault();let n=Number($('goal').value);if(Number.isInteger(n)&&n>=250&&n<=10000){state.goal=n;msg='Zapisano punkt odniesienia';persist()}};function download(name,data,type){let u=URL.createObjectURL(new Blob([data],{type})),a=node('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000)}$('csv').onclick=()=>download('hydrotracker-'+today()+'.csv','\ufeffData;Czas;ml\n'+state.entries.map(e=>[e.day,new Date(e.time).toLocaleTimeString('pl-PL'),e.ml].join(';')).join('\n'),'text/csv;charset=utf-8');$('backup').onclick=()=>download('hydrotracker-'+today()+'.json',JSON.stringify(state,null,2),'application/json');$('import').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{let x=JSON.parse(await f.text());if(!Number.isInteger(x.goal)||x.goal<250||x.goal>10000||!Array.isArray(x.entries)||!x.entries.every(y=>typeof y.id==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(y.day)&&typeof y.time==='string'&&Number.isFinite(Date.parse(y.time))&&Number.isInteger(y.ml)&&y.ml>0&&y.ml<=5000)||new Set(x.entries.map(y=>y.id)).size!==x.entries.length)throw Error();if(confirm('Zastąpić aktualne dane zawartością kopii?')){state={goal:x.goal,entries:x.entries};msg='Przywrócono kopię';persist()}}catch{alert('Nieprawidłowa kopia danych.')}e.target.value=''};render();setInterval(render,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
-</script></body></html>
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#081220">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HydroTracker">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-v3.png">
+  <title>HydroTracker</title>
+  <style>
+    :root{
+      color-scheme:dark;
+      --bg:#081220;
+      --bg-soft:#0d1a2c;
+      --card:#102238;
+      --card-2:#12283f;
+      --stroke:#1f3854;
+      --text:#edf5ff;
+      --muted:#92a9c1;
+      --blue:#22c7f6;
+      --blue-2:#1da9ef;
+      --green:#43d17d;
+      --green-2:#2abf68;
+      --danger:#f07d91;
+      --track:#23384b;
+      --shadow:0 18px 40px rgba(0,0,0,.25);
+      --radius-xl:28px;
+      --radius-lg:20px;
+      --radius-md:16px;
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;padding:0;background:radial-gradient(circle at top, #0d2037 0%, var(--bg) 46%);color:var(--text);font:16px/1.35 -apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif}
+    body{min-height:100dvh}
+    button,input{font:inherit}
+    main{max-width:620px;margin:0 auto;padding:max(22px,env(safe-area-inset-top)) 16px max(26px,env(safe-area-inset-bottom))}
+    .header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+    .brand{display:flex;align-items:center;gap:12px;min-width:0}
+    .brand-mark{width:34px;height:34px;flex:none;display:block}
+    h1{margin:0;font-size:2rem;letter-spacing:-0.04em;white-space:nowrap}
+    .settings-icon{width:22px;height:22px;display:block}
+    .icon-btn{flex:none;width:54px;height:54px;border-radius:18px;border:1px solid #34516f;background:linear-gradient(180deg,#11263b,#0d1d31);display:grid;place-items:center;color:var(--text);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+    .subtitle{margin:0 0 16px;color:var(--muted);font-size:0.98rem}
+    .card{background:linear-gradient(180deg,rgba(18,40,63,.98),rgba(15,33,53,.98));border:1px solid var(--stroke);border-radius:var(--radius-xl);padding:18px;margin:14px 0;box-shadow:var(--shadow)}
+    .hero{padding:20px}
+    .ring-wrap{position:relative;display:grid;place-items:center;min-height:278px}
+    .ring-svg{width:min(100%,300px);height:auto;display:block}
+    .ring-center{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:0 52px;pointer-events:none}
+    .amount{font-size:2.5rem;font-weight:800;letter-spacing:-0.06em}
+    .goal-copy{margin-top:3px;color:var(--muted);font-size:0.95rem}
+    .percent{margin-top:8px;font-size:1.02rem;font-weight:700;color:var(--blue)}
+    .bonus{margin-top:4px;font-size:.9rem;font-weight:700;color:var(--green);min-height:1.2em}
+    .lap-note{margin-top:3px;font-size:.78rem;color:var(--muted);min-height:1.1em}
+    .goal-row{display:flex;gap:10px;align-items:center;justify-content:space-between;background:rgba(7,17,29,.22);border:1px solid #21364f;border-radius:18px;padding:11px 13px;margin-top:8px}
+    .goal-badge{display:flex;flex-direction:column;gap:2px}
+    .goal-badge strong{font-size:1rem}
+    .mini-btn{flex:none;border:1px solid #355775;background:transparent;color:#d7ebff;border-radius:14px;padding:10px 12px;font-weight:700}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+    .btn{border:0;border-radius:16px;min-height:48px;padding:12px 14px;font-weight:700;cursor:pointer;touch-action:manipulation;transition:transform .06s ease, opacity .15s ease}
+    .btn:active{transform:scale(.985);opacity:.85}
+    .btn.primary{background:linear-gradient(180deg,var(--blue),var(--blue-2));color:#072031}
+    .btn.secondary{background:#17344d;color:#dbf4ff;border:1px solid #28506f}
+    .btn.ghost{background:transparent;color:#c7dcf2;border:1px solid #34516f}
+    .btn.danger{background:#402737;color:#ffdbe4;border:1px solid #693247}
+    .row{display:flex;gap:10px;align-items:center}
+    .row>*{flex:1;min-width:0}
+    input[type="number"],input[type="file"]{width:100%;background:#0a1726;color:#fff;border:1px solid #324d68;border-radius:16px;padding:12px 14px;min-height:48px}
+    .wide{width:100%;margin-top:10px}
+    #notice{min-height:20px;text-align:center;font-size:.88rem;color:#9bdcff;margin-top:10px}
+    .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+    h2{margin:0;font-size:1.08rem;letter-spacing:-0.02em}
+    .muted{color:var(--muted)}
+    .bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;align-items:end;height:154px;margin-top:8px}
+    .barcol{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;min-width:0}
+    .barstack{height:120px;width:100%;display:flex;align-items:flex-end;justify-content:center}
+    .barwrap{height:100%;width:76%;display:flex;flex-direction:column;justify-content:flex-end;gap:0}
+    .barseg{width:100%;border-radius:8px 8px 3px 3px;min-height:2px}
+    .bar-blue{background:linear-gradient(180deg,var(--blue),var(--blue-2))}
+    .bar-green{background:linear-gradient(180deg,var(--green),var(--green-2))}
+    .barlabel,.bartotal{font-size:.68rem;color:var(--muted);text-align:center;line-height:1.1}
+    .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:.86rem}
+    .legend i{display:inline-block;width:11px;height:11px;border-radius:999px;margin-right:7px;vertical-align:-1px}
+    .legend .l1{background:var(--blue)}
+    .legend .l2{background:var(--green)}
+    .entry{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #21384f}
+    .entry:last-child{border-bottom:0;padding-bottom:0}
+    .entry:first-child{padding-top:2px}
+    .entry .meta{display:flex;flex-direction:column;gap:2px;min-width:0}
+    .entry .time{font-weight:700}
+    .entry .sub{font-size:.86rem;color:var(--muted)}
+    details summary{list-style:none;cursor:pointer;font-weight:700}
+    details summary::-webkit-details-marker{display:none}
+    details summary::after{content:'▾';float:right;color:var(--muted)}
+    details[open] summary::after{content:'▴'}
+    label{display:block;margin:14px 0 6px;color:var(--muted)}
+    footer{font-size:.78rem;line-height:1.5;color:var(--muted);margin-top:10px;padding:2px 4px}
+    .helper{font-size:.84rem;color:var(--muted);margin-top:6px}
+    @media (max-width:440px){
+      h1{font-size:1.8rem}
+      .amount{font-size:2.18rem}
+      .ring-wrap{min-height:258px}
+      .grid{grid-template-columns:1fr 1fr 1fr}
+      .goal-row{align-items:flex-start;flex-direction:column}
+      .goal-row .mini-btn{width:100%}
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="header">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="dropGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#51e4f7"/>
+              <stop offset="100%" stop-color="#1da9ef"/>
+            </linearGradient>
+          </defs>
+          <path d="M32 6C28 13 12 28 12 41.5C12 53.37 20.95 58 32 58C43.05 58 52 53.37 52 41.5C52 28 36 13 32 6Z" fill="url(#dropGrad)"/>
+          <path d="M15.8 40.5C19.2 43.6 24.1 44.8 28.7 44.8C36.9 44.8 43.6 40.6 48.4 35.3C50 38.2 52 41.5 52 41.5C52 53.37 43.05 58 32 58C20.95 58 12 53.37 12 41.5C12 41.5 13.4 40.8 15.8 40.5Z" fill="#1eb7f2" opacity=".92"/>
+        </svg>
+        <div>
+          <h1>HydroTracker</h1>
+        </div>
+      </div>
+      <button class="icon-btn" id="settingsBtn" aria-label="Ustawienia">
+        <svg class="settings-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <defs>
+            <linearGradient id="gearGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#51e4f7"/>
+              <stop offset="100%" stop-color="#1da9ef"/>
+            </linearGradient>
+          </defs>
+          <path fill="url(#gearGrad)" fill-rule="evenodd" d="M13.29 2.75a1 1 0 0 0-2.58 0l-.28 1.73a7.84 7.84 0 0 0-1.49.62L7.5 3.99a1 1 0 0 0-1.82.75l.27 1.74c-.46.39-.88.82-1.26 1.3L2.98 7.5a1 1 0 0 0-.75 1.82l1.11 1.44c-.26.48-.47.98-.61 1.5l-1.73.28a1 1 0 0 0 0 2.58l1.73.28c.14.52.35 1.02.61 1.5l-1.11 1.44a1 1 0 0 0 .75 1.82l1.71-.28c.38.47.8.91 1.26 1.3l-.27 1.74a1 1 0 0 0 1.82.75l1.44-1.11c.47.26.97.47 1.49.62l.28 1.73a1 1 0 0 0 2.58 0l.28-1.73c.52-.15 1.02-.36 1.49-.62l1.44 1.11a1 1 0 0 0 1.82-.75l-.27-1.74c.46-.39.88-.83 1.26-1.3l1.71.28a1 1 0 1 0 .75-1.82l-1.11-1.44c.26-.48.47-.98.61-1.5l1.73-.28a1 1 0 0 0 0-2.58l-1.73-.28a7.79 7.79 0 0 0-.61-1.5l1.11-1.44a1 1 0 1 0-.75-1.82l-1.71.28a7.95 7.95 0 0 0-1.26-1.3l.27-1.74a1 1 0 0 0-1.82-.75l-1.44 1.11a7.84 7.84 0 0 0-1.49-.62l-.28-1.73ZM12 9.1A2.9 2.9 0 1 0 12 14.9 2.9 2.9 0 0 0 12 9.1Z"/>
+        </svg>
+      </button>
+    </header>
+
+    <p class="subtitle" id="date"></p>
+
+    <section class="card hero">
+      <div class="ring-wrap">
+        <svg class="ring-svg" id="ringSvg" viewBox="0 0 220 220" role="img" aria-label="Postęp dzienny"></svg>
+        <div class="ring-center">
+          <div>
+            <div class="amount" id="amount">0,00 L</div>
+            <div class="goal-copy" id="goalText">Cel: 5,00 L</div>
+            <div class="percent" id="percent">0%</div>
+            <div class="bonus" id="bonusText"></div>
+            <div class="lap-note" id="lapText"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="goal-row">
+        <div class="goal-badge">
+          <span class="muted">Aktualny cel dzienny</span>
+          <strong id="goalBadge">5000 ml</strong>
+        </div>
+        <button class="mini-btn" id="jumpToGoal">Zmień cel</button>
+      </div>
+
+      <div class="grid">
+        <button class="btn secondary" data-add="250">+250 ml</button>
+        <button class="btn secondary" data-add="500">+500 ml</button>
+        <button class="btn secondary" data-add="750">+750 ml</button>
+      </div>
+
+      <form class="row" id="custom" style="margin-top:10px">
+        <input id="ml" type="number" inputmode="numeric" min="1" step="1" placeholder="Własna ilość (ml)" aria-label="Własna ilość w ml" required>
+        <button class="btn primary">Dodaj</button>
+      </form>
+
+      <button class="btn ghost wide" id="undo">Cofnij ostatni wpis</button>
+      <p id="notice" role="status"></p>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Ostatnie 7 dni</h2>
+      </div>
+      <div class="bars" id="bars"></div>
+      <div class="legend">
+        <span><i class="l1"></i>do celu</span>
+        <span><i class="l2"></i>ponad cel</span>
+      </div>
+      <p class="helper" id="average"></p>
+    </section>
+
+    <section class="card">
+      <h2>Dzisiejsze wpisy</h2>
+      <div id="entries"></div>
+    </section>
+
+    <section class="card">
+      <details id="history">
+        <summary>Historia dzienna</summary>
+        <div id="days"></div>
+      </details>
+    </section>
+
+    <section class="card" id="settings">
+      <details id="settingsDetails">
+        <summary>Ustawienia i kopie danych</summary>
+        <form id="goalForm">
+          <label for="goal">Cel dzienny (ml)</label>
+          <div class="row">
+            <input id="goal" type="number" inputmode="numeric" min="1" step="1" required>
+            <button class="btn primary">Zapisz</button>
+          </div>
+          <div class="helper">Możesz ustawić dowolny dodatni cel w mililitrach.</div>
+        </form>
+        <button id="csv" class="btn ghost wide">Eksport CSV</button>
+        <button id="backup" class="btn ghost wide">Pobierz kopię JSON</button>
+        <label for="import">Przywróć kopię JSON (zastępuje dane)</label>
+        <input id="import" type="file" accept=".json,application/json">
+      </details>
+    </section>
+
+    <footer>
+      Cel dzienny jest ustawieniem użytkownika, a nie zaleceniem medycznym. Dane pozostają w pamięci tej aplikacji i mogą zniknąć po usunięciu aplikacji lub wyczyszczeniu pamięci przeglądarki. Regularnie eksportuj kopię danych.
+    </footer>
+  </main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const KEY = 'hydrotracker.v2';
+const LEGACY_KEYS = ['hydrotracker.v1'];
+const DEFAULT_STATE = {goal: 5000, entries: []};
+let state = loadState();
+let storageOK = true;
+let msg = '';
+
+function loadState(){
+  const candidates = [KEY, ...LEGACY_KEYS];
+  for (const key of candidates){
+    try{
+      const raw = localStorage.getItem(key);
+      if(!raw) continue;
+      const parsed = JSON.parse(raw);
+      if(isValidState(parsed)) return normalizeState(parsed);
+    }catch{}
+  }
+  return {...DEFAULT_STATE};
+}
+
+function isValidState(x){
+  return x && Number.isFinite(Number(x.goal)) && Number(x.goal) > 0 && Array.isArray(x.entries);
+}
+
+function normalizeState(x){
+  const goal = Math.max(1, Math.round(Number(x.goal) || DEFAULT_STATE.goal));
+  const entries = Array.isArray(x.entries) ? x.entries.filter(y =>
+    y && typeof y.id === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(y.day) && typeof y.time === 'string' && Number.isFinite(Date.parse(y.time)) && Number.isFinite(Number(y.ml)) && Number(y.ml) > 0
+  ).map(y => ({id:y.id, day:y.day, time:y.time, ml:Math.round(Number(y.ml))})) : [];
+  return {goal, entries};
+}
+
+const day = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const today = () => day(new Date());
+const fmtLiters = ml => (ml/1000).toLocaleString('pl-PL',{minimumFractionDigits:2, maximumFractionDigits:2}) + ' L';
+const fmtMl = ml => Math.round(ml).toLocaleString('pl-PL') + ' ml';
+const total = d => state.entries.filter(e => e.day === d).reduce((sum,e) => sum + e.ml, 0);
+
+function persist(){
+  try{
+    localStorage.setItem(KEY, JSON.stringify(state));
+    storageOK = true;
+  }catch{
+    storageOK = false;
+  }
+  render();
+}
+
+function node(tag, txt, cls){
+  const n = document.createElement(tag);
+  if(txt !== undefined) n.textContent = txt;
+  if(cls) n.className = cls;
+  return n;
+}
+
+function clamp(n, min, max){ return Math.min(max, Math.max(min, n)); }
+
+function renderRings(totalMl, goalMl){
+  const svg = $('ringSvg');
+  svg.replaceChildren();
+  const ratio = goalMl > 0 ? totalMl / goalMl : 0;
+  const lapCount = Math.max(1, Math.min(4, Math.ceil(ratio || 1)));
+  const baseRadius = 82;
+  const gap = 14;
+  const width = 10;
+
+  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  bg.setAttribute('cx', '110');
+  bg.setAttribute('cy', '110');
+  bg.setAttribute('r', '94');
+  bg.setAttribute('fill', '#0c1a2b');
+  bg.setAttribute('opacity', '0.85');
+  svg.append(bg);
+
+  for(let i=0;i<lapCount;i++){
+    const r = baseRadius - i * gap;
+    if(r < 30) break;
+    const c = 2 * Math.PI * r;
+    const progress = clamp(ratio - i, 0, 1);
+    const color = i === 0 ? 'url(#ringBlue)' : 'url(#ringGreen)';
+
+    const track = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    track.setAttribute('cx','110');
+    track.setAttribute('cy','110');
+    track.setAttribute('r', String(r));
+    track.setAttribute('fill','none');
+    track.setAttribute('stroke','#21384b');
+    track.setAttribute('stroke-width', String(width));
+    track.setAttribute('opacity', i === 0 ? '1' : '0.7');
+    svg.append(track);
+
+    const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    ring.setAttribute('cx','110');
+    ring.setAttribute('cy','110');
+    ring.setAttribute('r', String(r));
+    ring.setAttribute('fill','none');
+    ring.setAttribute('stroke', color);
+    ring.setAttribute('stroke-width', String(width));
+    ring.setAttribute('stroke-linecap', 'round');
+    ring.setAttribute('stroke-dasharray', `${c * progress} ${c}`);
+    ring.setAttribute('transform', 'rotate(-90 110 110)');
+    svg.append(ring);
+  }
+
+  const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  defs.innerHTML = `
+    <linearGradient id="ringBlue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#53e5f7"></stop>
+      <stop offset="100%" stop-color="#1da9ef"></stop>
+    </linearGradient>
+    <linearGradient id="ringGreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#72e9a0"></stop>
+      <stop offset="100%" stop-color="#2cbf67"></stop>
+    </linearGradient>
+  `;
+  svg.prepend(defs);
+}
+
+function render(){
+  const t = today();
+  const v = total(t);
+  const ratio = state.goal > 0 ? v / state.goal : 0;
+  const percent = Math.round(ratio * 100);
+  const extraPercent = Math.max(0, Math.round((ratio - 1) * 100));
+  const extraFullLaps = Math.max(0, Math.floor(ratio) - 1);
+  const overGoal = v > state.goal;
+
+  $('date').textContent = new Date().toLocaleDateString('pl-PL', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+  $('amount').textContent = fmtLiters(v);
+  $('goalText').textContent = 'Cel: ' + fmtLiters(state.goal);
+  $('goalBadge').textContent = fmtMl(state.goal);
+  $('percent').textContent = percent + '% celu';
+  $('bonusText').textContent = overGoal ? '+' + extraPercent + '% ponad cel' : '';
+  $('lapText').textContent = overGoal ? (extraFullLaps > 0 ? 'Dodatkowe pełne okrążenia: ' + extraFullLaps : 'Nadwyżka pokazana zielonym okrążeniem') : '';
+  $('ringSvg').setAttribute('aria-label', `${percent}% celu dziennego`);
+  renderRings(v, state.goal);
+
+  $('notice').textContent = storageOK ? msg : 'Uwaga: zapis lokalny jest niedostępny. Pobierz kopię danych.';
+  if(document.activeElement !== $('goal')) $('goal').value = state.goal;
+
+  const dates = Array.from({length:7}, (_,i) => { const d = new Date(); d.setDate(d.getDate()-6+i); return d; });
+  const vals = dates.map(d => total(day(d)));
+  const max = Math.max(state.goal, ...vals, 1);
+  $('bars').replaceChildren();
+  dates.forEach((d,i) => {
+    const value = vals[i];
+    const base = Math.min(value, state.goal);
+    const extra = Math.max(0, value - state.goal);
+    const col = node('div', undefined, 'barcol');
+    const stack = node('div', undefined, 'barstack');
+    const wrap = node('div', undefined, 'barwrap');
+    const blue = node('div', undefined, 'barseg bar-blue');
+    const green = node('div', undefined, 'barseg bar-green');
+    blue.style.height = Math.max(base > 0 ? 2 : 0, (base / max) * 110) + 'px';
+    green.style.height = Math.max(extra > 0 ? 2 : 0, (extra / max) * 110) + 'px';
+    if(extra > 0) wrap.append(green);
+    if(base > 0) wrap.append(blue);
+    if(base === 0 && extra === 0){
+      const ghost = node('div', undefined, 'barseg');
+      ghost.style.height = '2px';
+      ghost.style.background = '#203548';
+      wrap.append(ghost);
+    }
+    stack.append(wrap);
+    col.append(node('div', (value/1000).toLocaleString('pl-PL',{maximumFractionDigits:2}), 'bartotal'), stack, node('div', d.toLocaleDateString('pl-PL',{weekday:'short'}), 'barlabel'));
+    $('bars').append(col);
+  });
+  $('average').textContent = 'Średnia z 7 dni: ' + fmtLiters(vals.reduce((a,b)=>a+b,0)/7);
+
+  $('entries').replaceChildren();
+  const es = state.entries.filter(e => e.day === t).slice().reverse();
+  if(!es.length){ $('entries').append(node('p','Brak wpisów na dziś.','muted')); }
+  es.forEach(e => {
+    const row = node('div', undefined, 'entry');
+    const meta = node('div', undefined, 'meta');
+    meta.append(node('span', new Date(e.time).toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'}), 'time'), node('span', e.ml + ' ml', 'sub'));
+    const del = node('button', 'Usuń', 'btn danger');
+    del.style.minHeight = '40px';
+    del.style.padding = '8px 12px';
+    del.style.flex = 'none';
+    del.onclick = () => {
+      state.entries = state.entries.filter(x => x.id !== e.id);
+      msg = 'Usunięto wpis';
+      persist();
+    };
+    row.append(meta, del);
+    $('entries').append(row);
+  });
+  $('undo').disabled = !es.length;
+
+  $('days').replaceChildren();
+  [...new Set(state.entries.map(e => e.day))].sort().reverse().forEach(d => {
+    const row = node('div', undefined, 'entry');
+    row.append(node('span', d), node('strong', fmtLiters(total(d))));
+    $('days').append(row);
+  });
+}
+
+function add(ml){
+  const n = Math.round(Number(ml));
+  if(!Number.isFinite(n) || n < 1 || n > 1000000) return;
+  const d = new Date();
+  state.entries.push({
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random(),
+    day: day(d),
+    time: d.toISOString(),
+    ml: n
+  });
+  msg = 'Zapisano ' + n + ' ml';
+  persist();
+}
+
+document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => add(Number(b.dataset.add)));
+$('custom').onsubmit = e => { e.preventDefault(); add(Number($('ml').value)); $('ml').value = ''; $('ml').focus(); };
+$('undo').onclick = () => {
+  let i = -1;
+  for(let idx = state.entries.length - 1; idx >= 0; idx--){ if(state.entries[idx].day === today()){ i = idx; break; } }
+  if(i >= 0){ state.entries.splice(i,1); msg='Cofnięto wpis'; persist(); }
+};
+$('settingsBtn').onclick = () => { $('settingsDetails').open = true; $('settings').scrollIntoView({behavior:'smooth', block:'start'}); };
+$('jumpToGoal').onclick = () => { $('settingsDetails').open = true; $('settings').scrollIntoView({behavior:'smooth', block:'start'}); setTimeout(() => $('goal').focus(), 350); };
+$('goalForm').onsubmit = e => {
+  e.preventDefault();
+  const n = Math.round(Number($('goal').value));
+  if(Number.isFinite(n) && n >= 1 && n <= 1000000){
+    state.goal = n;
+    msg = 'Zapisano nowy cel';
+    persist();
+  }
+};
+
+function download(name, data, type){
+  const url = URL.createObjectURL(new Blob([data], {type}));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2500);
+}
+
+$('csv').onclick = () => download(
+  'hydrotracker-' + today() + '.csv',
+  '﻿Data;Czas;ml
+' + state.entries.map(e => [e.day, new Date(e.time).toLocaleTimeString('pl-PL'), e.ml].join(';')).join('
+'),
+  'text/csv;charset=utf-8'
+);
+$('backup').onclick = () => download('hydrotracker-' + today() + '.json', JSON.stringify(state, null, 2), 'application/json');
+$('import').onchange = async e => {
+  const f = e.target.files && e.target.files[0];
+  if(!f) return;
+  try{
+    const x = normalizeState(JSON.parse(await f.text()));
+    if(confirm('Zastąpić aktualne dane zawartością kopii?')){
+      state = x;
+      msg = 'Przywrócono kopię';
+      persist();
+    }
+  }catch{
+    alert('Nieprawidłowa kopia danych.');
+  }
+  e.target.value = '';
+};
+
+render();
+setInterval(render, 30000);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) render(); });
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('./sw.js').catch(() => {}); }
+</script>
+</body>
+</html>
