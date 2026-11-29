@@ -1,0 +1,21 @@
+{
+  "name": "HydroTracker",
+  "short_name": "HydroTracker",
+  "start_url": "./?source=pwa",
+  "display": "standalone",
+  "background_color": "#081220",
+  "theme_color": "#081220",
+  "lang": "pl",
+  "icons": [
+    {
+      "src": "./icon-v6-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-v6-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
